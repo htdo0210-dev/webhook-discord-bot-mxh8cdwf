@@ -28,4 +28,5 @@ async def ask(ctx, *, cau_hoi: str):
     )
     tra_loi = res.choices[0].message.content
     await ctx.send(tra_loi[:2000])
-bot.run("MTU4MDQ5NTM5NzcxNjEwMzM2MA.GZfFro.-Chg9y7j6s-TSrojTnygb5patBU2kjnWVNozvc")
+bot.run
+
