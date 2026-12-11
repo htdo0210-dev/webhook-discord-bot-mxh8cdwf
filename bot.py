@@ -1,10 +1,28 @@
+import os
+import threading
 import discord
 from discord.ext import commands
+from flask import Flask
 from openai import OpenAI
 
-DISCORD_TOKEN = "TOKEN_BOT_DISCORD"
-OPENAI_API_KEY = "API_KEY_AI"
-OPENAI_BASE_URL = "https://api.openai.com/v1"
+app = Flask(__name__)
+
+
+@app.route("/")
+def home():
+    return "Bot is running!"
+
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    app.run(host="0.0.0.0", port=port)
+
+
+threading.Thread(target=run_web, daemon=True).start()
+
+DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+OPENAI_BASE_URL = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 
 client = OpenAI(api_key=OPENAI_API_KEY, base_url=OPENAI_BASE_URL)
 
@@ -12,9 +30,11 @@ intents = discord.Intents.default()
 intents.message_content = True
 bot = commands.Bot(command_prefix="!", intents=intents)
 
+
 @bot.event
 async def on_ready():
     print(f"Bot da online: {bot.user}")
+
 
 @bot.command()
 async def ask(ctx, *, cau_hoi: str):
@@ -28,5 +48,10 @@ async def ask(ctx, *, cau_hoi: str):
     )
     tra_loi = res.choices[0].message.content
     await ctx.send(tra_loi[:2000])
-bot.run
+
+
+if DISCORD_TOKEN:
+    bot.run(DISCORD_TOKEN)
+else:
+    print("Missing DISCORD_TOKEN environment variable.")
 
