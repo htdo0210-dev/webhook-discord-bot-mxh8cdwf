@@ -39,19 +39,17 @@ async def on_ready():
 @bot.command()
 async def ask(ctx, *, cau_hoi: str):
     await ctx.typing()
-    res = client.chat.completions.create(
-        model="gpt-4o-mini",
-        messages=[
-            {"role": "system", "content": "Bạn là trợ lý AI thông minh và hài hước."},
-            {"role": "user", "content": cau_hoi},
-        ],
-    )
-    tra_loi = res.choices[0].message.content
-    await ctx.send(tra_loi[:2000])
-
-
-if DISCORD_TOKEN:
-    bot.run(DISCORD_TOKEN)
-else:
-    print("Missing DISCORD_TOKEN environment variable.")
+    try:
+        res = client.chat.completions.create(
+            model="gpt-4o-mini",
+            messages=[
+                {"role": "system", "content": "Bạn là trợ lý AI thông minh và hài hước."},
+                {"role": "user", "content": cau_hoi},
+            ],
+        )
+        tra_loi = res.choices[0].message.content
+        await ctx.send(tra_loi[:2000])
+    except Exception as e:
+        await ctx.send(f"Lỗi: `{type(e).__name__}: {e}`"[:2000])
+        
 
