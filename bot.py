@@ -41,7 +41,7 @@ async def ask(ctx, *, cau_hoi: str):
     await ctx.typing()
     try:
         res = client.chat.completions.create(
-            model="gpt-4o-mini",
+            model="llama-3.3-70b-versatile",
             messages=[
                 {"role": "system", "content": "Bạn là trợ lý AI thông minh và hài hước."},
                 {"role": "user", "content": cau_hoi},
