@@ -39,8 +39,7 @@ async def on_ready():
 @bot.command()
 async def ask(ctx, *, cau_hoi: str):
     await ctx.typing()
-    try:
-try:
+IndentationError: expected an indented block after 'try' statement on line 42
         res = client.chat.completions.create(
             model="qwen/qwen3.8-27b",
             messages=[
