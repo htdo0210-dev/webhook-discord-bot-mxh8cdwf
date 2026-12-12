@@ -41,7 +41,7 @@ async def ask(ctx, *, cau_hoi: str):
     await ctx.typing()
     try:
         res = client.chat.completions.create(
-           model="qwen/qwen3.8-27b",
+          model="qwen/qwen3.8-27b",
 ```[cite: 12]
 
 Sửa xong nhớ **Commit changes** trên GitHub, đợi Render cập nhật lại rồi gõ `!ask` trên Discord thử xem phong cách trả lời của nó có hợp gu hơn không nhé.
