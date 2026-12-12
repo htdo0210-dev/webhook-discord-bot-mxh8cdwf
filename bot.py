@@ -45,12 +45,22 @@ async def ask(ctx, *, cau_hoi: str):
 try:
             res = client.chat.completions.create(
                 model="qwen/qwen3.8-27b",
+SyntaxError: closing parenthesis ')' does not match opening parenthesis '[' on line 48
+```
+
+Nghĩa là ở **dòng 48** bạn đang mở ngoặc vuông `[` cho `messages=[`, nhưng tới **dòng 53** lại đóng bằng ngoặc tròn `)` (hoặc thiếu dấu `]` đóng danh sách `messages` trước khi đóng ngoặc tròn `)` của `client.chat.completions.create(...)`)[cite: 12].
+
+Bạn mở file `bot.py` trên GitHub, bấm **Edit** và sửa đoạn quanh dòng 43–54 cho khớp dấu ngoặc như sau:
+
+```python
+        try:
+            res = client.chat.completions.create(
+                model="qwen/qwen3.8-27b",
                 messages=[
-            messages=[
-                {"role": "system", "content": "Bạn là một trợ lý AI thông minh, hài hước và thân thiện. Hãy luôn trả lời bằng tiếng Việt tự nhiên."},
-                {"role": "user", "content": cau_hoi},
-            ],
-        )
+                    {"role": "system", "content": "Bạn là một trợ lý AI thông minh, hài hước và thân thiện. Hãy luôn trả lời bằng tiếng Việt tự nhiên."},
+                    {"role": "user", "content": cau_hoi}
+                ]
+            )
         tra_loi = res.choices[0].message.content
         await ctx.send(tra_loi[:2000])
     except Exception as e:
