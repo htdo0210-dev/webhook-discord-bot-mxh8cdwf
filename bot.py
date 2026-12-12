@@ -51,5 +51,5 @@ async def ask(ctx, *, cau_hoi: str):
         await ctx.send(tra_loi[:2000])
     except Exception as e:
         await ctx.send(f"Lỗi: `{type(e).__name__}: {e}`"[:2000])
-        
+        bot.run(DISCORD_TOKEN.strip())
 
