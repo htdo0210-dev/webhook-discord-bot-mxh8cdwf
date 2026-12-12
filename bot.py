@@ -39,7 +39,7 @@ async def on_ready():
 @bot.command()
 async def ask(ctx, *, cau_hoi: str):
     await ctx.typing()
-IndentationError: expected an indented block after 'try' statement on line 42
+    try:
         res = client.chat.completions.create(
             model="qwen/qwen3.8-27b",
             messages=[
@@ -47,10 +47,10 @@ IndentationError: expected an indented block after 'try' statement on line 42
                 {"role": "user", "content": cau_hoi}
             ]
         )
-```python
-        try:
-            res = client.chat.completions.create(
-                model="qwen/qwen3.8-27b",
+        tra_loi = res.choices[0].message.content
+        await ctx.reply(tra_loi[:2000])
+    except Exception as e:
+        await ctx.reply(f"Lỗi: {e}")
                 messages=[
                     {"role": "system", "content": "Bạn là một trợ lý AI thông minh, hài hước và thân thiện. Hãy luôn trả lời bằng tiếng Việt tự nhiên."},
                     {"role": "user", "content": cau_hoi}
