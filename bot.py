@@ -4,6 +4,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from discord import app_commands
 from google import genai
+from gtts import gTTS
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -33,9 +34,12 @@ async def on_message(message):
 @tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
 async def tts(interaction: discord.Interaction, noi_dung: str):
     await interaction.response.defer()
-    try:
-        # Dán code tạo file âm thanh TTS của bạn vào đây
-        # Ví dụ gửi file: await interaction.followup.send(file=discord.File("out.mp3"))
+   filename = "tts.mp3"
+        tts_audio = gTTS(text=noi_dung, lang="vi")
+        tts_audio.save(filename)
+        await interaction.followup.send(file=discord.File(filename))
+        if os.path.exists(filename):
+            os.remove(filename)
         await interaction.followup.send(f"Đã nhận nội dung: {noi_dung}")
     except Exception as e:
         await interaction.followup.send(f"Lỗi TTS: {e}")
