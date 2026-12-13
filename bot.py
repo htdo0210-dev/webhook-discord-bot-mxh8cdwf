@@ -26,7 +26,7 @@ async def on_message(message):
         prompt = message.content[len("!ask "):].strip()
         if prompt:
             response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite
+                model="gemini-3.5-flash-lite",
                 contents=prompt,
             )
             await message.reply(response.text[:2000])
