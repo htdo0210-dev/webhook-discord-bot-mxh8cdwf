@@ -1,5 +1,7 @@
 import os
 import discord
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from discord import app_commands
 from google import genai
 
@@ -37,5 +39,20 @@ async def tts(interaction: discord.Interaction, noi_dung: str):
         await interaction.followup.send(f"Đã nhận nội dung: {noi_dung}")
     except Exception as e:
         await interaction.followup.send(f"Lỗi TTS: {e}")
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        pass
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+
+threading.Thread(target=run_web, daemon=True).start()
 
 client.run(os.environ.get("DISCORD_TOKEN"))
