@@ -20,24 +20,24 @@ async def on_ready():
 
 @client.event
 async def on_message(message):
-if message.author == client.user:
-            return
-        if message.content.startswith("!ask "):
-            prompt = message.content[len("!ask "):].strip()
-            if prompt:
-                response = ai_client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt,
-                )
-                await message.reply(response.text[:2000])
-        elif client.user.mentioned_in(message):
-            prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
-            if prompt:
-                response = ai_client.models.generate_content(
-                    model="gemini-2.5-flash",
-                    contents=prompt,
-                )
-                await message.reply(response.text[:2000])
+    if message.author == client.user:
+        return
+    if message.content.startswith("!ask "):
+        prompt = message.content[len("!ask "):].strip()
+        if prompt:
+            response = ai_client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+            )
+            await message.reply(response.text[:2000])
+    elif client.user.mentioned_in(message):
+        prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
+        if prompt:
+            response = ai_client.models.generate_content(
+                model="gemini-2.5-flash",
+                contents=prompt,
+            )
+            await message.reply(response.text[:2000])
 @tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
 async def tts(interaction: discord.Interaction, noi_dung: str):
     await interaction.response.defer()
