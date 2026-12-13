@@ -33,12 +33,15 @@ async def on_message(message):
 
 @tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
 async def tts(interaction: discord.Interaction, noi_dung: str):
-filename = "tts.mp3"
+    await interaction.response.defer()
+    try:
+        filename = "tts.mp3"
         tts_audio = gTTS(text=noi_dung, lang="vi")
         tts_audio.save(filename)
         await interaction.followup.send(file=discord.File(filename))
         if os.path.exists(filename):
             os.remove(filename)
+    except Exception as e:
         await interaction.followup.send(f"Lỗi TTS: {e}")
 
 
