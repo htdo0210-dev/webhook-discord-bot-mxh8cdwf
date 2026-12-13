@@ -22,7 +22,14 @@ async def on_ready():
 async def on_message(message):
     if message.author == client.user:
         return
-
+elif message.content.startswith("!ask "):
+    prompt = message.content[len("!ask "):].strip()
+    if prompt:
+        response = ai_client.models.generate_content(
+            model="gemini-2.5-flash",
+            contents=prompt,
+        )
+        await message.reply(response.text[:2000])
     if client.user.mentioned_in(message):
         prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
         response = ai_client.models.generate_content(
