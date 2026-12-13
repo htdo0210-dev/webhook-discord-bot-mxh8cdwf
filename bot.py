@@ -1,7 +1,7 @@
 import os
 import discord
 import threading
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from discord import app_commands
 from google import genai
 from gtts import gTTS
