@@ -66,8 +66,3 @@ threading.Thread(target=run_web, daemon=True).start()
 bot.run(DISCORD_TOKEN)
 
 
-
-        await ctx.reply(f"Lỗi: {e}")
-
-threading.Thread(target=run_web, daemon=True).start()
-bot.run(DISCORD_TOKEN)
