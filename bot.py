@@ -89,7 +89,7 @@ async def on_message(message):
                 contents=prompt,
             )
             await message.reply(response.text[:2000])
-                    elif message.content.startswith("!style "):
+    elif message.content.startswith("!style "):
             text = message.content[len("!style "):].strip()
             if text:
                 if len(text) > 25:
