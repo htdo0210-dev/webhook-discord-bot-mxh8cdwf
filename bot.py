@@ -15,10 +15,10 @@ tree = app_commands.CommandTree(client)
 
 ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 CANDIDATE_FONTS = [
+    ".ttf",
     "font.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-    "C:/Windows/Fonts/arialbd.ttf",
 ]
 
 
@@ -35,16 +35,13 @@ def _load_font(font_size: int):
 def make_gradient_text(
     text: str,
     font_size: int = 120,
-    rainbow_colors=(
-        (255, 65, 65),   # Đỏ
-        (255, 155, 50),  # Cam
-        (255, 225, 60),  # Vàng
-        (80, 215, 110),  # Xanh lá
-        (60, 185, 255),  # Xanh dương
-        (165, 95, 255),  # Tím
+ rainbow_colors=(
+        (235, 92, 92),    # Đỏ san hô
+        (245, 145, 85),   # Cam đào
+        (245, 205, 85),   # Vàng tươi
+        (125, 215, 115),  # Xanh lá non
+        (95, 200, 175),   # Xanh ngọc
     ),
-    bg_color=None,
-) -> io.BytesIO:
     font = _load_font(font_size)
 
     temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
