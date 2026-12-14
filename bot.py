@@ -14,12 +14,26 @@ client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
 
 ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-FONT_PATH = ".ttf"
+CANDIDATE_FONTS = [
+    "font.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+    "C:/Windows/Fonts/arialbd.ttf",
+]
+
+
+def _load_font(font_size: int):
+    for path in CANDIDATE_FONTS:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, font_size)
+            except OSError:
+                continue
+    return ImageFont.load_default(size=font_size)
 
 
 def make_gradient_text(
     text: str,
-    font_path: str = FONT_PATH,
     font_size: int = 120,
     rainbow_colors=(
         (255, 65, 65),   # Đỏ
@@ -31,7 +45,7 @@ def make_gradient_text(
     ),
     bg_color=None,
 ) -> io.BytesIO:
-    font = ImageFont.truetype(font_path, font_size)
+    font = _load_font(font_size)
 
     temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
     temp_draw = ImageDraw.Draw(temp_img)
@@ -58,6 +72,19 @@ def make_gradient_text(
 
         c1 = rainbow_colors[idx]
         c2 = rainbow_colors[idx + 1]
+        r = int(c1[0] + (c2[0] - c1[0]) * local_t)
+        g = int(c1[1] + (c2[1] - c1[1]) * local_t)
+        b = int(c1[2] + (c2[2] - c1[2]) * local_t)
+        grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
+
+    base_fill = (*bg_color, 255) if bg_color else (0, 0, 0, 0)
+    out = Image.new("RGBA", (width, height), base_fill)
+    out.paste(grad, (0, 0), mask=mask)
+
+    buf = io.BytesIO()
+    out.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
         r = int(c1[0] + (c2[0] - c1[0]) * local_t)
         g = int(c1[1] + (c2[1] - c1[1]) * local_t)
         b = int(c1[2] + (c2[2] - c1[2]) * local_t)
