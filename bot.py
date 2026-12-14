@@ -5,6 +5,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from discord import app_commands
 from google import genai
 from gtts import gTTS
+import io
+from PIL import Image, ImageDraw, ImageFont
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -12,6 +14,63 @@ client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
 
 ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+FONT_PATH = ".ttf"
+
+
+def make_gradient_text(
+    text: str,
+    font_path: str = FONT_PATH,
+    font_size: int = 120,
+    rainbow_colors=(
+        (255, 65, 65),   # Đỏ
+        (255, 155, 50),  # Cam
+        (255, 225, 60),  # Vàng
+        (80, 215, 110),  # Xanh lá
+        (60, 185, 255),  # Xanh dương
+        (165, 95, 255),  # Tím
+    ),
+    bg_color=None,
+) -> io.BytesIO:
+    font = ImageFont.truetype(font_path, font_size)
+
+    temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    temp_draw = ImageDraw.Draw(temp_img)
+    bbox = temp_draw.textbbox((0, 0), text, font=font)
+    text_w = max(1, bbox[2] - bbox[0])
+    text_h = max(1, bbox[3] - bbox[1])
+
+    pad_x, pad_y = 30, 24
+    width = text_w + pad_x * 2
+    height = text_h + pad_y * 2
+
+    mask = Image.new("L", (width, height), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.text((pad_x - bbox[0], pad_y - bbox[1]), text, font=font, fill=255)
+
+    grad = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    grad_draw = ImageDraw.Draw(grad)
+    num_segments = max(1, len(rainbow_colors) - 1)
+
+    for x in range(width):
+        pos = (x / max(1, width - 1)) * num_segments
+        idx = min(int(pos), num_segments - 1)
+        local_t = pos - idx
+
+        c1 = rainbow_colors[idx]
+        c2 = rainbow_colors[idx + 1]
+        r = int(c1[0] + (c2[0] - c1[0]) * local_t)
+        g = int(c1[1] + (c2[1] - c1[1]) * local_t)
+        b = int(c1[2] + (c2[2] - c1[2]) * local_t)
+        grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
+
+    base_fill = (*bg_color, 255) if bg_color else (0, 0, 0, 0)
+    out = Image.new("RGBA", (width, height), base_fill)
+    out.paste(grad, (0, 0), mask=mask)
+
+    buf = io.BytesIO()
+    out.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
 
 @client.event
 async def on_ready():
@@ -30,6 +89,17 @@ async def on_message(message):
                 contents=prompt,
             )
             await message.reply(response.text[:2000])
+            elif message.content.startswith("!style "):
+            text = message.content[len("!style "):].strip()
+            if text:
+                if len(text) > 25:
+                    await message.reply("Nhập ngắn gọn tầm 25 ký tự đổ lại cho chữ to rõ nhé!")
+                else:
+                    try:
+                        img_buf = make_gradient_text(text)
+                        await message.reply(file=discord.File(img_buf, filename="styled_text.png"))
+                    except Exception as e:
+                        await message.reply(f"Lỗi tạo ảnh chữ: `{e}`")
     elif client.user.mentioned_in(message):
         prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
         if prompt:
