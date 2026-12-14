@@ -88,7 +88,7 @@ def make_gradient_text(
     r = int(c1[0] + (c2[0] - c1[0]) * local_t)
     g = int(c1[1] + (c2[1] - c1[1]) * local_t)
     b = int(c1[2] + (c2[2] - c1[2]) * local_t)
-        grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
+    grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
 
     base_fill = (*bg_color, 255) if bg_color else (0, 0, 0, 0)
     out = Image.new("RGBA", (width, height), base_fill)
