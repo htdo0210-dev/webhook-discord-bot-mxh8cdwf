@@ -41,7 +41,11 @@ def make_gradient_text(
         (245, 205, 85),   # Vàng tươi
         (125, 215, 115),  # Xanh lá non
         (95, 200, 175),   # Xanh ngọc
-    ),
+    ),font = _load_font(font_size)
+
+    temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    temp_draw = ImageDraw.Draw(temp_img)
+    bbox = temp_draw.textbbox((0, 0), text, font=font)
     bg_color=None,
 ) -> io.BytesIO:
     temp_draw = ImageDraw.Draw(temp_img)
