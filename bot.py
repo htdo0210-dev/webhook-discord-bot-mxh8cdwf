@@ -1,11 +1,12 @@
+import io
 import os
-import discord
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import discord
 from discord import app_commands
 from google import genai
 from gtts import gTTS
-import io
 from PIL import Image, ImageDraw, ImageFont
 
 intents = discord.Intents.default()
@@ -47,6 +48,7 @@ def make_gradient_text(
     font = _load_font(font_size)
     temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
     temp_draw = ImageDraw.Draw(temp_img)
+    bbox = temp_draw.textbbox((0, 0), text, font=font)
     text_w = max(1, bbox[2] - bbox[0])
     text_h = max(1, bbox[3] - bbox[1])
 
@@ -82,24 +84,13 @@ def make_gradient_text(
     out.save(buf, format="PNG")
     buf.seek(0)
     return buf
-    r = int(c1[0] + (c2[0] - c1[0]) * local_t)
-    g = int(c1[1] + (c2[1] - c1[1]) * local_t)
-    b = int(c1[2] + (c2[2] - c1[2]) * local_t)
-    grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
 
-    base_fill = (*bg_color, 255) if bg_color else (0, 0, 0, 0)
-    out = Image.new("RGBA", (width, height), base_fill)
-    out.paste(grad, (0, 0), mask=mask)
-
-    buf = io.BytesIO()
-    out.save(buf, format="PNG")
-    buf.seek(0)
-    return buf
 
 @client.event
 async def on_ready():
     await tree.sync()
     print(f"Logged in as {client.user}")
+
 
 @client.event
 async def on_message(message):
@@ -114,17 +105,17 @@ async def on_message(message):
             )
             await message.reply(response.text[:2000])
     elif message.content.startswith("!style "):
-            text = message.content[len("!style "):].strip()
-            if text:
-                if len(text) > 25:
-                    await message.reply("Nhập ngắn gọn tầm 25 ký tự đổ lại cho chữ to rõ nhé!")
-                else:
-                    try:
-                        img_buf = make_gradient_text(text)
-                        await message.reply(file=discord.File(img_buf, filename="styled_text.png"))
-                    except Exception as e:
-                        await message.reply(f"Lỗi tạo ảnh chữ: `{e}`")
-    elif client.user.mentioned_in(message):
+        text = message.content[len("!style "):].strip()
+        if text:
+            if len(text) > 25:
+                await message.reply("Nhập ngắn gọn tầm 25 ký tự đổ lại cho chữ to rõ nhé!")
+            else:
+                try:
+                    img_buf = make_gradient_text(text)
+                    await message.reply(file=discord.File(img_buf, filename="styled_text.png"))
+                except Exception as e:
+                    await message.reply(f"Lỗi tạo ảnh chữ: `{e}`")
+    elif client.user and client.user.mentioned_in(message):
         prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
         if prompt:
             response = ai_client.models.generate_content(
@@ -132,6 +123,8 @@ async def on_message(message):
                 contents=prompt,
             )
             await message.reply(response.text[:2000])
+
+
 @tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
 async def tts(interaction: discord.Interaction, noi_dung: str):
     await interaction.response.defer()
@@ -155,10 +148,12 @@ class HealthHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+
 def run_web():
     port = int(os.environ.get("PORT", 10000))
     server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
     server.serve_forever()
+
 
 threading.Thread(target=run_web, daemon=True).start()
 
