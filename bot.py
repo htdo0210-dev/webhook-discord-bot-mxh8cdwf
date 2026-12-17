@@ -112,7 +112,7 @@ async def on_message(message):
             await message.reply(response.text[:2000])
     elif message.content.startswith("!style "):
         text = message.content[len("!style "):].strip()
-       response = ai_client.models.generate_content(
+    response = ai_client.models.generate_content(
     model="gemini-3.5-flash-lite",
     contents=prompt,
 )
