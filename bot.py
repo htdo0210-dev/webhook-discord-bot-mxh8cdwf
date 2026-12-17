@@ -87,20 +87,24 @@ def make_gradient_text(
     buf.seek(0)
     return buf
 
-
 @client.event
 async def on_ready():
     await tree.sync()
-   response = ai_client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=prompt,
-)
-await message.reply(response.text[:2000])
+    print(f"Logged in as {client.user}")
+
+
+@client.event
+async def on_message(message):
     if message.author == client.user:
         return
     if message.content.startswith("!ask "):
-        prompt = message.content[len("!ask "):].strip()
+        prompt = message.content[len("!ask ") :].strip()
         if prompt:
+            response = ai_client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+            )
+            await message.reply(response.text[:2000])
             response = ai_client.models.generate_content(
                 model="gemini-3.5-flash-lite",
                 contents=prompt,
