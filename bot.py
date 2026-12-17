@@ -1,6 +1,166 @@
 import asyncio
 import os
+import threadingimport io
+import os
 import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import discord
+from discord import app_commands
+from google import genai
+from gtts import gTTS
+from PIL import Image, ImageDraw, ImageFont
+
+intents = discord.Intents.default()
+intents.message_content = True
+client = discord.Client(intents=intents)
+tree = app_commands.CommandTree(client)
+
+ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+CANDIDATE_FONTS = [
+    ".ttf",
+    "font.ttf",
+    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+]
+
+
+def _load_font(font_size: int):
+    for path in CANDIDATE_FONTS:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, font_size)
+            except OSError:
+                continue
+    return ImageFont.load_default(size=font_size)
+
+
+def make_gradient_text(
+    text: str,
+    font_size: int = 120,
+    rainbow_colors=(
+        (235, 92, 92),    # Đỏ san hô
+        (245, 145, 85),   # Cam đào
+        (245, 205, 85),   # Vàng tươi
+        (125, 215, 115),  # Xanh lá non
+        (95, 200, 175),   # Xanh ngọc
+    ),
+    bg_color=None,
+) -> io.BytesIO:
+    font = _load_font(font_size)
+    temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
+    temp_draw = ImageDraw.Draw(temp_img)
+    bbox = temp_draw.textbbox((0, 0), text, font=font)
+    text_w = max(1, bbox[2] - bbox[0])
+    text_h = max(1, bbox[3] - bbox[1])
+
+    pad_x, pad_y = 30, 24
+    width = text_w + pad_x * 2
+    height = text_h + pad_y * 2
+
+    mask = Image.new("L", (width, height), 0)
+    mask_draw = ImageDraw.Draw(mask)
+    mask_draw.text((pad_x - bbox[0], pad_y - bbox[1]), text, font=font, fill=255)
+
+    grad = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    grad_draw = ImageDraw.Draw(grad)
+    num_segments = max(1, len(rainbow_colors) - 1)
+
+    for x in range(width):
+        pos = (x / max(1, width - 1)) * num_segments
+        idx = min(int(pos), num_segments - 1)
+        local_t = pos - idx
+
+        c1 = rainbow_colors[idx]
+        c2 = rainbow_colors[idx + 1]
+        r = int(c1[0] + (c2[0] - c1[0]) * local_t)
+        g = int(c1[1] + (c2[1] - c1[1]) * local_t)
+        b = int(c1[2] + (c2[2] - c1[2]) * local_t)
+        grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
+
+    base_fill = (*bg_color, 255) if bg_color else (0, 0, 0, 0)
+    out = Image.new("RGBA", (width, height), base_fill)
+    out.paste(grad, (0, 0), mask=mask)
+
+    buf = io.BytesIO()
+    out.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+@client.event
+async def on_ready():
+    await tree.sync()
+    print(f"Logged in as {client.user}")
+
+
+@client.event
+async def on_message(message):
+    if message.author == client.user:
+        return
+    if message.content.startswith("!ask "):
+        prompt = message.content[len("!ask ") :].strip()
+        if prompt:
+            response = ai_client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+            )
+            await message.reply(response.text[:2000])
+    elif message.content.startswith("!style "):
+        text = message.content[len("!style ") :].strip()
+        if text:
+            if len(text) > 25:
+                await message.reply("Nhập ngắn gọn tầm 25 ký tự đổ lại cho chữ to rõ nhé!")
+            else:
+                try:
+                    img_buf = make_gradient_text(text)
+                    await message.reply(file=discord.File(img_buf, filename="styled_text.png"))
+                except Exception as e:
+                    await message.reply(f"Lỗi tạo ảnh chữ: `{e}`")
+    elif client.user and client.user.mentioned_in(message):
+        prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
+        if prompt:
+            response = ai_client.models.generate_content(
+                model="gemini-3.5-flash-lite",
+                contents=prompt,
+            )
+            await message.reply(response.text[:2000])
+
+
+@tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
+async def tts(interaction: discord.Interaction, noi_dung: str):
+    await interaction.response.defer()
+    filename = f"tts_{interaction.user.id}.mp3"
+    try:
+        tts_audio = gTTS(text=noi_dung, lang="vi")
+        tts_audio.save(filename)
+        await interaction.followup.send(file=discord.File(filename))
+    except Exception as e:
+        await interaction.followup.send(f"Lỗi TTS: {e}")
+    finally:
+        if os.path.exists(filename):
+            os.remove(filename)
+
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        pass
+
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    server.serve_forever()
+
+
+threading.Thread(target=run_web, daemon=True).start()
+
+client.run(os.environ.get("DISCORD_TOKEN"))
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import discord
