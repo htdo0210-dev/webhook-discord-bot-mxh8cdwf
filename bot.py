@@ -17,12 +17,41 @@ tree = app_commands.CommandTree(client)
 ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
 ai_enabled_channels = set()  # Lưu ID các kênh đang bật AI mode tự chat
 
+# Cấu hình ngôn ngữ (mã ngôn ngữ -> tên hiển thị & mã gTTS)
+LANGUAGES = {
+    "vi": ("Tiếng Việt", "vi"),
+    "pt": ("Bồ Đào Nha", "pt"),
+    "es": ("Tây Ban Nha", "es"),
+    "th": ("Thái", "th"),
+    "zh": ("Trung Quốc", "zh-CN"),
+    "hi": ("Ấn Độ (Hindi)", "hi"),
+    "en": ("Tiếng Anh", "en"),
+}
+
+# Lưu ngôn ngữ theo từng server (mặc định là Tiếng Việt)
+guild_languages = {}
+
 CANDIDATE_FONTS = [
     ".ttf",
     "font.ttf",
     "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
 ]
+
+
+def _get_lang(guild_id):
+    code = guild_languages.get(guild_id, "vi")
+    return code, LANGUAGES.get(code, ("Tiếng Việt", "vi"))
+
+
+def ask_ai(prompt: str, guild_id) -> str:
+    _, (lang_name, _) = _get_lang(guild_id)
+    full_prompt = f"Hãy luôn trả lời bằng {lang_name}.\n\nNgười dùng: {prompt}"
+    response = ai_client.models.generate_content(
+        model="gemini-3.5-flash-lite",
+        contents=full_prompt,
+    )
+    return (response.text or "")[:2000]
 
 
 def _load_font(font_size: int):
@@ -102,11 +131,8 @@ async def on_message(message):
     if message.content.startswith("!ask "):
         prompt = message.content[len("!ask ") :].strip()
         if prompt:
-            response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-            )
-            await message.reply(response.text[:2000])
+            reply = ask_ai(prompt, message.guild.id if message.guild else None)
+            await message.reply(reply)
     elif message.content.startswith("!style "):
         text = message.content[len("!style ") :].strip()
         if text:
@@ -121,19 +147,32 @@ async def on_message(message):
     elif client.user and client.user.mentioned_in(message):
         prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
         if prompt:
-            response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-            )
-            await message.reply(response.text[:2000])
+            reply = ask_ai(prompt, message.guild.id if message.guild else None)
+            await message.reply(reply)
     elif not message.content.startswith("!") and message.channel.id in ai_enabled_channels:
         prompt = message.content.strip()
         if prompt:
-            response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-            )
-            await message.reply(response.text[:2000])
+            reply = ask_ai(prompt, message.guild.id if message.guild else None)
+            await message.reply(reply)
+
+
+@tree.command(name="language", description="Chọn ngôn ngữ trả lời của AI và giọng đọc TTS")
+@app_commands.choices(
+    ngon_ngu=[
+        app_commands.Choice(name="Tiếng Việt", value="vi"),
+        app_commands.Choice(name="Bồ Đào Nha", value="pt"),
+        app_commands.Choice(name="Tây Ban Nha", value="es"),
+        app_commands.Choice(name="Thái", value="th"),
+        app_commands.Choice(name="Trung Quốc", value="zh"),
+        app_commands.Choice(name="Ấn Độ (Hindi)", value="hi"),
+        app_commands.Choice(name="Tiếng Anh", value="en"),
+    ]
+)
+async def language(interaction: discord.Interaction, ngon_ngu: app_commands.Choice[str]):
+    guild_languages[interaction.guild_id] = ngon_ngu.value
+    await interaction.response.send_message(
+        f"Đã đổi ngôn ngữ của bot sang **{ngon_ngu.name}**."
+    )
 
 
 @tree.command(name="ai-channel", description="Enable or disable AI mode for this channel")
@@ -151,9 +190,10 @@ async def ai_channel(interaction: discord.Interaction, value: bool):
 @tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
 async def tts(interaction: discord.Interaction, noi_dung: str):
     await interaction.response.defer()
+    _, (_, gtts_lang) = _get_lang(interaction.guild_id)
     filename = f"tts_{interaction.user.id}.mp3"
     try:
-        tts_audio = gTTS(text=noi_dung, lang="vi")
+        tts_audio = gTTS(text=noi_dung, lang=gtts_lang)
         tts_audio.save(filename)
         await interaction.followup.send(file=discord.File(filename))
     except Exception as e:
