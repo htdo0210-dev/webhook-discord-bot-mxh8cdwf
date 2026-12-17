@@ -1,6 +1,7 @@
 import io
 import os
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import discord
@@ -154,6 +155,19 @@ async def on_message(message):
         if prompt:
             reply = ask_ai(prompt, message.guild.id if message.guild else None)
             await message.reply(reply)
+
+
+@tree.command(name="ping", description="Kiểm tra độ trễ kết nối mạng của bot")
+async def ping(interaction: discord.Interaction):
+    start = time.perf_counter()
+    gateway_ms = round(client.latency * 1000)
+    await interaction.response.send_message(
+        f"Pong! Gateway: **{gateway_ms} ms** | Đang đo phản hồi..."
+    )
+    rtt_ms = round((time.perf_counter() - start) * 1000)
+    await interaction.edit_original_response(
+        content=f"Pong! Gateway: **{gateway_ms} ms** | Phản hồi: **{rtt_ms} ms**"
+    )
 
 
 @tree.command(name="language", description="Chọn ngôn ngữ trả lời của AI và giọng đọc TTS")
