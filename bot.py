@@ -1,166 +1,105 @@
-import io
+import asyncio
 import os
-import threading
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-
 import discord
-from openai import OpenAI
-from gtts import gTTS
-from PIL import Image, ImageDraw, ImageFont
+from discord.ext import commands, tasks
 
 intents = discord.Intents.default()
 intents.message_content = True
-client = discord.Client(intents=intents)
-tree = app_commands.CommandTree(client)
+bot = commands.Bot(command_prefix="!", intents=intents)
 
-ai_client = OpenAI(
-    api_key=os.environ.get("NOVA_API_KEY"),
-    base_url=os.environ.get("NOVA_BASE_URL"),
-)
-CANDIDATE_FONTS = [
-    ".ttf",
-    "font.ttf",
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
-]
+# Danh sách kênh bị tắt AI
+disabled_ai_channels = set()
+# Biến cấu hình auto main và spam nội dung
+auto_channel_id = None
+spam_message_content = "Nova xin chào sếp Thế Anh!"
 
 
-def _load_font(font_size: int):
-    for path in CANDIDATE_FONTS:
-        if os.path.exists(path):
-            try:
-                return ImageFont.truetype(path, font_size)
-            except OSError:
-                continue
-    return ImageFont.load_default(size=font_size)
-
-
-def make_gradient_text(
-    text: str,
-    font_size: int = 120,
-    rainbow_colors=(
-        (235, 92, 92),    # Đỏ san hô
-        (245, 145, 85),   # Cam đào
-        (245, 205, 85),   # Vàng tươi
-        (125, 215, 115),  # Xanh lá non
-        (95, 200, 175),   # Xanh ngọc
-    ),
-    bg_color=None,
-) -> io.BytesIO:
-    font = _load_font(font_size)
-    temp_img = Image.new("RGBA", (1, 1), (0, 0, 0, 0))
-    temp_draw = ImageDraw.Draw(temp_img)
-    bbox = temp_draw.textbbox((0, 0), text, font=font)
-    text_w = max(1, bbox[2] - bbox[0])
-    text_h = max(1, bbox[3] - bbox[1])
-
-    pad_x, pad_y = 30, 24
-    width = text_w + pad_x * 2
-    height = text_h + pad_y * 2
-
-    mask = Image.new("L", (width, height), 0)
-    mask_draw = ImageDraw.Draw(mask)
-    mask_draw.text((pad_x - bbox[0], pad_y - bbox[1]), text, font=font, fill=255)
-
-    grad = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    grad_draw = ImageDraw.Draw(grad)
-    num_segments = max(1, len(rainbow_colors) - 1)
-
-    for x in range(width):
-        pos = (x / max(1, width - 1)) * num_segments
-        idx = min(int(pos), num_segments - 1)
-        local_t = pos - idx
-
-        c1 = rainbow_colors[idx]
-        c2 = rainbow_colors[idx + 1]
-        r = int(c1[0] + (c2[0] - c1[0]) * local_t)
-        g = int(c1[1] + (c2[1] - c1[1]) * local_t)
-        b = int(c1[2] + (c2[2] - c1[2]) * local_t)
-        grad_draw.line([(x, 0), (x, height)], fill=(r, g, b, 255))
-
-    base_fill = (*bg_color, 255) if bg_color else (0, 0, 0, 0)
-    out = Image.new("RGBA", (width, height), base_fill)
-    out.paste(grad, (0, 0), mask=mask)
-
-    buf = io.BytesIO()
-    out.save(buf, format="PNG")
-    buf.seek(0)
-    return buf
-
-@client.event
+@bot.event
 async def on_ready():
-    await tree.sync()
-    print(f"Logged in as {client.user}")
+    print(f"Logged in as {bot.user}")
+    if not background_spam_task.is_running():
+        background_spam_task.start()
 
 
-@client.event
+@bot.event
 async def on_message(message):
-    if message.author == client.user:
+    if message.author.bot:
         return
-    if message.content.startswith("!ask "):
-        prompt = message.content[len("!ask ") :].strip()
-        if prompt:
-            response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
+
+    # Xử lý tính năng tắt lệnh AI trong kênh
+    if message.channel.id in disabled_ai_channels:
+        await bot.process_commands(message)
+        return
+
+    # Tính năng Main Chat
+    if message.content.startswith("!chat") or not message.content.startswith("!"):
+        text = (
+            message.content[len("!chat") :].strip()
+            if message.content.startswith("!chat")
+            else message.content
+        )
+        if text:
+            await message.channel.send(
+                f"Sếp Thế Anh nói chuẩn quá <a:greencheck:1555998397549256815> (Phản hồi: {text})"
             )
-            await message.reply(response.text[:2000])
-            response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-            )
-            await message.reply(response.text[:2000])
-    elif message.content.startswith("!style "):
-        text = message.content[len("!style "):].strip()
-    response = ai_client.models.generate_content(
-    model="gemini-3.5-flash-lite",
-    contents=prompt,
-)
-await message.reply(response.text[:2000])
-                    img_buf = make_gradient_text(text)
-                    await message.reply(file=discord.File(img_buf, filename="styled_text.png"))
-                except Exception as e:
-                    await message.reply(f"Lỗi tạo ảnh chữ: `{e}`")
-    elif client.user and client.user.mentioned_in(message):
-        prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
-        if prompt:
-            response = ai_client.models.generate_content(
-                model="gemini-3.5-flash-lite",
-                contents=prompt,
-            )
-            await message.reply(response.text[:2000])
+
+    await bot.process_commands(message)
 
 
-@tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
-async def tts(interaction: discord.Interaction, noi_dung: str):
-    await interaction.response.defer()
-    try:
-        filename = "tts.mp3"
-        tts_audio = gTTS(text=noi_dung, lang="vi")
-        tts_audio.save(filename)
-        await interaction.followup.send(file=discord.File(filename))
-        if os.path.exists(filename):
-            os.remove(filename)
-    except Exception as e:
-        await interaction.followup.send(f"Lỗi TTS: {e}")
+@bot.command(name="toggleai")
+async def toggleai(ctx):
+    if ctx.channel.id in disabled_ai_channels:
+        disabled_ai_channels.remove(ctx.channel.id)
+        await ctx.send("Đã BẬT AI trong kênh này <a:greencheck:1555998397549256815>")
+    else:
+        disabled_ai_channels.add(ctx.channel.id)
+        await ctx.send("Đã TẮT AI trong kênh này <:abc_chongu:1570025315592310836>")
 
 
-class HealthHandler(BaseHTTPRequestHandler):
-    def do_GET(self):
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(b"OK")
+@bot.command(name="tts")
+async def tts(ctx, *, text: str):
+    if ctx.author.voice:
+        channel = ctx.author.voice.channel
+        if ctx.voice_client:
+            vc = ctx.voice_client
+        else:
+            vc = await channel.connect()
 
-    def log_message(self, format, *args):
-        pass
+        # Giả lập phát TTS
+        await ctx.send(
+            f"Đang đọc voice cho sếp: {text} <:alrightttttttt:1570025391555477576>"
+        )
+    else:
+        await ctx.send(
+            "Sếp phải vào phòng voice trước đã chứ <:dogum:1570291745810284575>"
+        )
 
 
-def run_web():
-    port = int(os.environ.get("PORT", 10000))
-    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
-    server.serve_forever()
+@bot.command(name="automain")
+async def automain(ctx, channel_id: int):
+    global auto_channel_id
+    auto_channel_id = channel_id
+    await ctx.send(
+        f"Đã đặt kênh auto main là <#{channel_id}> <a:greencheck:1555998397549256815>"
+    )
 
 
-threading.Thread(target=run_web, daemon=True).start()
+@bot.command(name="setspam")
+async def setspam(ctx, *, content: str):
+    global spam_message_content
+    spam_message_content = content
+    await ctx.send(
+        f"Đã đổi nội dung spam thành: `{content}` <a:greencheck:1555998397549256815>"
+    )
 
-client.run(os.environ.get("DISCORD_TOKEN"))
+
+@tasks.loop(seconds=60)
+async def background_spam_task():
+    if auto_channel_id:
+        channel = bot.get_channel(auto_channel_id)
+        if channel:
+            await channel.send(spam_message_content)
+
+
+token = os.getenv("DISCORD_TOKEN") or "YOUR_BOT_TOKEN"
+bot.run(token)
