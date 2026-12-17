@@ -1,5 +1,8 @@
 import asyncio
 import os
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
 import discord
 from discord.ext import commands, tasks
 
@@ -100,6 +103,24 @@ async def background_spam_task():
         if channel:
             await channel.send(spam_message_content)
 
+
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
+
+    def log_message(self, format, *args):
+        pass
+
+
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    server = ThreadingHTTPServer(("0.0.0.0", port), HealthHandler)
+    server.serve_forever()
+
+
+threading.Thread(target=run_web, daemon=True).start()
 
 token = os.getenv("DISCORD_TOKEN") or "YOUR_BOT_TOKEN"
 bot.run(token)
