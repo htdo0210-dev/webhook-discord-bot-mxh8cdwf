@@ -4,8 +4,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import discord
-from discord import app_commands
-from google import genai
+from openai import OpenAI
 from gtts import gTTS
 from PIL import Image, ImageDraw, ImageFont
 
@@ -14,7 +13,10 @@ intents.message_content = True
 client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
 
-ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
+ai_client = OpenAI(
+    api_key=os.environ.get("NOVA_API_KEY"),
+    base_url=os.environ.get("NOVA_BASE_URL"),
+)
 CANDIDATE_FONTS = [
     ".ttf",
     "font.ttf",
@@ -89,11 +91,11 @@ def make_gradient_text(
 @client.event
 async def on_ready():
     await tree.sync()
-    print(f"Logged in as {client.user}")
-
-
-@client.event
-async def on_message(message):
+   response = ai_client.models.generate_content(
+    model="gemini-3.5-flash-lite",
+    contents=prompt,
+)
+await message.reply(response.text[:2000])
     if message.author == client.user:
         return
     if message.content.startswith("!ask "):
@@ -106,11 +108,11 @@ async def on_message(message):
             await message.reply(response.text[:2000])
     elif message.content.startswith("!style "):
         text = message.content[len("!style "):].strip()
-        if text:
-            if len(text) > 25:
-                await message.reply("Nhập ngắn gọn tầm 25 ký tự đổ lại cho chữ to rõ nhé!")
-            else:
-                try:
+       response = ai_client.models.generate_content(
+    model="gemini-3.5-flash-lite",
+    contents=prompt,
+)
+await message.reply(response.text[:2000])
                     img_buf = make_gradient_text(text)
                     await message.reply(file=discord.File(img_buf, filename="styled_text.png"))
                 except Exception as e:
