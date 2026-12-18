@@ -1038,9 +1038,21 @@ async def baitay_buy(interaction: discord.Interaction, ma: str):
     )
 
 
-@tree.command(
-   @tree.command(
-    name="baitay-kick", description="Chủ phòng kick người chơi khỏi sảnh Bài Tây"
+@tree.command(name="baitay-kick", description="Chủ phòng kick người chơi khỏi sảnh Bài Tây")
+async def baitay_kick(interaction: discord.Interaction, user_id: str):
+    lobby = card_store.lobbies.get(interaction.guild_id or 0)
+    if not lobby or interaction.user.id != lobby.host_id:
+        return await interaction.response.send_message("Chỉ chủ phòng mới được kick.", ephemeral=True)
+    try:
+        target = int(user_id)
+    except ValueError:
+        return await interaction.response.send_message("ID không hợp lệ.", ephemeral=True)
+    if target == lobby.host_id:
+        return await interaction.response.send_message("Không thể tự kick chủ phòng.", ephemeral=True)
+    lobby.players.pop(target, None)
+    if target in lobby.turn_order:
+        lobby.turn_order.remove(target)
+    await interaction.response.send_message(f"Đã mời `{target}` rời phòng.", ephemeral=True)
 )
 async def baitay_kick(interaction: discord.Interaction, user_id: str):
     lobby = card_store.lobbies.get(interaction.guild_id or 0)
