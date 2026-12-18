@@ -543,5 +543,9 @@ class RoomSettingsModal(discord.ui.Modal, title="Cài đặt phòng Bài Tây"):
 
 
 class PlayCardsModal(discord.ui.Modal, title="Đánh bài Tiến Lên Miền Nam"):
+  class PlayCardsModal(discord.ui.Modal, title="Đánh bài Tiến Lên Miền Nam"):
     cards_input = discord.ui.TextInput(
-        label="Nhập
+        label="Nhap la bai (VD: 3S hoac 10D JH QC KS)",
+        placeholder="VD: 3♠ hoặc 10♦ J♥ Q♣ K♠",
+        max_length=60,
+    )
