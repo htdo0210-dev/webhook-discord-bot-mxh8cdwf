@@ -1024,18 +1024,18 @@ async def baitay_buy(interaction: discord.Interaction, ma: str):
     if not item:
         return await interaction.response.send_message(
             "Mã vật phẩm không tồn tại.", ephemeral=True
-        )
+        
     code, name, price, _ = item
     coins = card_store.get_coins(interaction.user.id)
     if coins < price:
         return await interaction.response.send_message(
             f"Không đủ xu (cần {price}, có {coins}).", ephemeral=True
-        )
+        
     card_store.add_coins(interaction.user.id, -price)
     card_store.owned.setdefault(interaction.user.id, []).append(code)
     await interaction.response.send_message(
         f"Đã mua **{name}**!", ephemeral=True
-    )
+    
 
 
 @tree.command(name="baitay-kick", description="Chủ phòng kick người chơi khỏi sảnh Bài Tây")
@@ -1053,65 +1053,65 @@ async def baitay_kick(interaction: discord.Interaction, user_id: str):
     if target in lobby.turn_order:
         lobby.turn_order.remove(target)
     await interaction.response.send_message(f"Đã mời `{target}` rời phòng.", ephemeral=True)
-)
+
 async def baitay_kick(interaction: discord.Interaction, user_id: str):
     lobby = card_store.lobbies.get(interaction.guild_id or 0)
     if not lobby or interaction.user.id != lobby.host_id:
         return await interaction.response.send_message(
             "Chỉ chủ phòng mới được kick.", ephemeral=True
-        )
+        
     try:
         target = int(user_id)
     except ValueError:
         return await interaction.response.send_message(
             "ID không hợp lệ.", ephemeral=True
-        )
+        
     if target == lobby.host_id:
         return await interaction.response.send_message(
             "Không thể tự kick chủ phòng.", ephemeral=True
-        )
+        
     lobby.players.pop(target, None)
     if target in lobby.turn_order:
         lobby.turn_order.remove(target)
     await interaction.response.send_message(
         f"Đã mời `{target}` rời phòng.", ephemeral=True
-    )
+    
     if not lobby or interaction.user.id != lobby.host_id:
         return await interaction.response.send_message(
             "Chỉ chủ phòng mới được kick.", ephemeral=True
-        )
+        
     try:
         target = int(user_id)
     except ValueError:
         return await interaction.response.send_message(
             "ID không hợp lệ.", ephemeral=True
-        )
+        
     if target == lobby.host_id:
         return await interaction.response.send_message(
             "Không thể tự kick chủ phòng.", ephemeral=True
-        )
+        
     lobby.players.pop(target, None)
     if target in lobby.turn_order:
         lobby.turn_order.remove(target)
     await interaction.response.send_message(
         f"Đã mời `{target}` rời phòng.", ephemeral=True
-    )
+    
         return await interaction.response.send_message(
             "Chỉ chủ phòng mới được kick.", ephemeral=True
-        )
+        
     try:
         target = int(user_id)
     except ValueError:
         return await interaction.response.send_message(
             "ID không hợp lệ.", ephemeral=True
-        )
+        
     if target == lobby.host_id:
         return await interaction.response.send_message(
             "Không thể tự kick chủ phòng.", ephemeral=True
-        )
+        
     lobby.players.pop(target, None)
     if target in lobby.turn_order:
         lobby.turn_order.remove(target)
     await interaction.response.send_message(
         f"Đã mời `{target}` rời phòng.", ephemeral=True
-    )
+    
