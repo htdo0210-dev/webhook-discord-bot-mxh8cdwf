@@ -1,3 +1,4 @@
+import asyncio
 from collections import defaultdict, deque
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
@@ -24,7 +25,7 @@ tree = app_commands.CommandTree(client)
 GEMINI_API_KEY = (os.environ.get("GEMINI_API_KEY") or "").strip()
 ai_client = genai.Client(api_key=GEMINI_API_KEY) if GEMINI_API_KEY else None
 ai_enabled_channels = set()
-auto_main_tasks: Dict[int, Tuple[int, int]] = {}  # guild_id -> (channel_id, interval_sec)
+auto_main_tasks: Dict[int, Tuple[int, int]] = {}
 
 LANGUAGES = {
     "vi": ("Tiếng Việt", "vi"),
@@ -137,10 +138,6 @@ def make_gradient_text(
     return buf
 
 
-# =====================================================================
-# SẢNH BÀI TÂY 52 LÁ + TIẾN LÊN MIỀN NAM
-# =====================================================================
-
 SUITS = ["♠", "♣", "♦", "♥"]
 RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"]
 RANK_VAL = {r: i for i, r in enumerate(RANKS)}
@@ -215,14 +212,10 @@ def can_beat_tlmn(cards: List[str], last_combo: Optional[List[str]]) -> bool:
     ptype, pr, ps = prev
 
     if ptype == "single" and pr == RANK_VAL["2"]:
-        if ctype == "four":
-            return True
-        if ctype == "seq_pairs" and len(cards) >= 6:
+        if ctype == "four" or (ctype == "seq_pairs" and len(cards) >= 6):
             return True
     if ptype == "pair" and pr == RANK_VAL["2"]:
-        if ctype == "four":
-            return True
-        if ctype == "seq_pairs" and len(cards) >= 8:
+        if ctype == "four" or (ctype == "seq_pairs" and len(cards) >= 8):
             return True
 
     if ctype == ptype and len(cards) == len(last_combo):
@@ -288,8 +281,7 @@ async def fetch_avatar(
     try:
         async with session.get(url, timeout=aiohttp.ClientTimeout(total=4)) as resp:
             if resp.status == 200:
-                data = await resp.read()
-                return Image.open(io.BytesIO(data)).convert("RGBA")
+                return Image.open(io.BytesIO(await resp.read())).convert("RGBA")
     except Exception:
         return None
     return None
@@ -311,18 +303,16 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
 
     for y in range(H):
         t = y / H
-        r = int(12 + 18 * t)
-        g = int(42 + 28 * t)
-        b = int(34 + 18 * t)
-        draw.line([(0, y), (W, y)], fill=(r, g, b, 255))
+        draw.line(
+            [(0, y), (W, y)],
+            fill=(int(12 + 18 * t), int(42 + 28 * t), int(34 + 18 * t), 255),
+        )
 
     glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    gdraw = ImageDraw.Draw(glow)
-    gdraw.ellipse(
+    ImageDraw.Draw(glow).ellipse(
         [W // 2 - 420, -180, W // 2 + 420, 260], fill=(212, 168, 72, 48)
     )
-    glow = glow.filter(ImageFilter.GaussianBlur(65))
-    img = Image.alpha_composite(img, glow)
+    img = Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(65)))
     draw = ImageDraw.Draw(img)
 
     draw_rounded_rect(
@@ -395,13 +385,11 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
     cols = 2
     card_w, card_h = 472, 68
     gap_x, gap_y = 28, 12
-    start_x = 68
-    start_y = 218
+    start_x, start_y = 68, 218
 
     async with aiohttp.ClientSession() as session:
         for i in range(min(6, max(len(players), 4))):
-            r = i // cols
-            c = i % cols
+            r, c = i // cols, i % cols
             x0 = start_x + c * (card_w + gap_x)
             y0 = start_y + r * (card_h + gap_y)
             x1, y1 = x0 + card_w, y0 + card_h
@@ -417,7 +405,6 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     outline=(196, 152, 62, 255),
                     width=2,
                 )
-
                 av = await fetch_avatar(session, p.avatar_url)
                 if av:
                     av = av.resize((48, 48))
@@ -485,4 +472,76 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
         else:
             foot = f"Đang đấu bài • Lượt: {cur_name} • Còn {len(lobby.deck)} lá"
 
-    fb = draw.text
+    fb = draw.textbbox((0, 0), foot, font=f_sub)
+    draw.text(
+        (W // 2 - (fb[2] - fb[0]) // 2, 476),
+        foot,
+        font=f_sub,
+        fill=(246, 223, 154, 255),
+    )
+    draw.text(
+        (W // 2 - 220, 512),
+        "Bấm [Xem Bài] để xem tay bài • [Đánh Bài] nhập bài (VD: 3♠ hoặc K♥ Q♦)",
+        font=f_small,
+        fill=(178, 196, 188, 255),
+    )
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    buf.seek(0)
+    return buf
+
+
+class RoomSettingsModal(discord.ui.Modal, title="Cài đặt phòng Bài Tây"):
+    mode_input = discord.ui.TextInput(
+        label="Chế độ (Tien Len / Rut La Cao)", default="Tien Len", max_length=20
+    )
+    bet_input = discord.ui.TextInput(
+        label="Mức cược (xu)", default="100", max_length=6
+    )
+    max_input = discord.ui.TextInput(
+        label="Số người tối đa (2-6)", default="4", max_length=1
+    )
+
+    def __init__(
+        self, store: CardGameStore, guild_id: int, lobby_message: discord.Message
+    ):
+        super().__init__()
+        self.store = store
+        self.guild_id = guild_id
+        self.lobby_message = lobby_message
+
+    async def on_submit(self, interaction: discord.Interaction):
+        lobby = self.store.lobbies.get(self.guild_id)
+        if not lobby:
+            return await interaction.response.send_message(
+                "Phòng không tồn tại.", ephemeral=True
+            )
+        try:
+            bet = max(10, int(self.bet_input.value))
+            max_p = min(6, max(2, int(self.max_input.value)))
+        except ValueError:
+            return await interaction.response.send_message(
+                "Nhập số hợp lệ nhé.", ephemeral=True
+            )
+        raw_mode = self.mode_input.value.strip().lower()
+        lobby.mode = (
+            "Rút Lá Cao"
+            if ("rut" in raw_mode or "cao" in raw_mode)
+            else "Tiến Lên Miền Nam"
+        )
+        lobby.bet = bet
+        lobby.max_players = max_p
+        buf = await render_lobby_image(lobby)
+        await self.lobby_message.edit(
+            attachments=[discord.File(buf, filename="bai_tay_lobby.png")]
+        )
+        await interaction.response.send_message(
+            f"Đã cập nhật: **{lobby.mode}**, cược **{bet} xu**, tối đa **{max_p} người**.",
+            ephemeral=True,
+        )
+
+
+class PlayCardsModal(discord.ui.Modal, title="Đánh bài Tiến Lên Miền Nam"):
+    cards_input = discord.ui.TextInput(
+        label="Nhập
