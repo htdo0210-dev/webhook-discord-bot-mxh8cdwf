@@ -280,4 +280,4 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
         (W // 2 - tw // 2, 40), title, font=f_title, fill=(252, 228, 156, 255)
     )
 
-    sub = f"Chế độ: {lobby.mode}  •  Cược:
+sub = f"Chế độ: {lobby.mode}  •  Cược: {lobby.bet} xu  •  Bộ bài: 52 lá chuẩn"
