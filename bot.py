@@ -444,8 +444,8 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     info,
                     font=f_small,
                     fill=(104, 84, 52, 255),
-                )
- draw_rounded_rect(
+               else:
+                draw_rounded_rect(
                     draw,
                     [x0, y0, x1, y1],
                     14,
