@@ -439,7 +439,7 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     info = f"{p.coins} xu • {st}"
                 else:
                     info = f"{p.coins} xu • {chk}"
-               draw.text(
+                draw.text(
                     (x0 + 70, y0 + 39),
                     info,
                     font=f_small,
@@ -460,3 +460,4 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     font=f_small,
                     fill=(120, 106, 82, 255),
                 )
+                
