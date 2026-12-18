@@ -22,9 +22,8 @@ client = discord.Client(intents=intents)
 tree = app_commands.CommandTree(client)
 
 ai_client = genai.Client(api_key=os.environ.get("GEMINI_API_KEY"))
-ai_enabled_channels = set()  # Lưu ID các kênh đang bật AI mode tự chat
+ai_enabled_channels = set()
 
-# Cấu hình ngôn ngữ (mã ngôn ngữ -> tên hiển thị & mã gTTS)
 LANGUAGES = {
     "vi": ("Tiếng Việt", "vi"),
     "pt": ("Bồ Đào Nha", "pt"),
@@ -35,17 +34,14 @@ LANGUAGES = {
     "en": ("Tiếng Anh", "en"),
 }
 
-# Lưu ngôn ngữ theo từng server (mặc định là Tiếng Việt)
 guild_languages = {}
 
-# Cấu hình anti-spam theo từng server
 DEFAULT_SPAM_CONFIG = {
     "similarity": 85,
     "rate_count": 5,
     "rate_seconds": 5,
 }
 guild_spam_config = defaultdict(lambda: DEFAULT_SPAM_CONFIG.copy())
-# Lưu lịch sử tin nhắn gần nhất theo (guild_id, user_id): deque[(timestamp, content)]
 user_message_history = defaultdict(lambda: deque(maxlen=20))
 
 CANDIDATE_FONTS = [
@@ -85,11 +81,11 @@ def make_gradient_text(
     text: str,
     font_size: int = 120,
     rainbow_colors=(
-        (235, 92, 92),  # Đỏ san hô
-        (245, 145, 85),  # Cam đào
-        (245, 205, 85),  # Vàng tươi
-        (125, 215, 115),  # Xanh lá non
-        (95, 200, 175),  # Xanh ngọc
+        (235, 92, 92),
+        (245, 145, 85),
+        (245, 205, 85),
+        (125, 215, 115),
+        (95, 200, 175),
     ),
     bg_color=None,
 ) -> io.BytesIO:
@@ -135,26 +131,95 @@ def make_gradient_text(
 
 
 # =====================================================================
-# SẢNH BÀI TÂY 52 LÁ
+# SẢNH BÀI TÂY 52 LÁ + TIẾN LÊN MIỀN NAM
 # =====================================================================
 
-SUITS = ["♠", "♥", "♦", "♣"]
-RANKS = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"]
+SUITS = ["♠", "♣", "♦", "♥"]
+RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"]
+RANK_VAL = {r: i for i, r in enumerate(RANKS)}
+SUIT_VAL = {s: i for i, s in enumerate(SUITS)}
 
 
 def make_deck(shuffled: bool = True) -> List[str]:
-    deck = [f"{r}{s}" for s in SUITS for r in RANKS]
+    deck = [f"{r}{s}" for s in RANKS for s in SUITS]
     if shuffled:
         random.shuffle(deck)
     return deck
 
 
-def card_value(card: str) -> int:
-    rank = card[:-1]
-    order = {"A": 14, "K": 13, "Q": 12, "J": 11, "10": 10}
-    if rank in order:
-        return order[rank]
-    return int(rank)
+def card_rank(card: str) -> str:
+    return card[:-1]
+
+
+def card_suit(card: str) -> str:
+    return card[-1]
+
+
+def card_score_tlmn(card: str) -> Tuple[int, int]:
+    return (RANK_VAL[card_rank(card)], SUIT_VAL[card_suit(card)])
+
+
+def sort_tlmn_hand(hand: List[str]) -> List[str]:
+    return sorted(hand, key=card_score_tlmn)
+
+
+def classify_tlmn_combo(cards: List[str]) -> Optional[Tuple[str, int, int]]:
+    """Trả về (loại, rank_cao_nhất, suit_cao_nhất) hoặc None nếu không hợp lệ."""
+    if not cards:
+        return None
+    ordered = sort_tlmn_hand(cards)
+    n = len(ordered)
+    ranks = [RANK_VAL[card_rank(c)] for c in ordered]
+    top_r, top_s = card_score_tlmn(ordered[-1])
+
+    if n == 1:
+        return ("single", top_r, top_s)
+    if n == 2 and len(set(ranks)) == 1:
+        return ("pair", top_r, top_s)
+    if n == 3 and len(set(ranks)) == 1:
+        return ("triple", top_r, top_s)
+    if n == 4 and len(set(ranks)) == 1:
+        return ("four", top_r, top_s)
+    if n >= 3 and max(ranks) < RANK_VAL["2"]:
+        if all(ranks[i] == ranks[i - 1] + 1 for i in range(1, n)):
+            return ("straight", top_r, top_s)
+    if n >= 6 and n % 2 == 0 and max(ranks) < RANK_VAL["2"]:
+        pairs_ok = all(ranks[i] == ranks[i + 1] for i in range(0, n, 2))
+        pair_ranks = [ranks[i] for i in range(0, n, 2)]
+        seq_ok = all(pair_ranks[i] == pair_ranks[i - 1] + 1 for i in range(1, len(pair_ranks)))
+        if pairs_ok and seq_ok:
+            return ("seq_pairs", top_r, top_s)
+    return None
+
+
+def can_beat_tlmn(cards: List[str], last_combo: Optional[List[str]]) -> bool:
+    combo = classify_tlmn_combo(cards)
+    if not combo:
+        return False
+    if not last_combo:
+        return True
+    prev = classify_tlmn_combo(last_combo)
+    if not prev:
+        return True
+
+    ctype, cr, cs = combo
+    ptype, pr, ps = prev
+
+    # Chặt heo / chặt đôi thông cơ bản
+    if prev[0] == "single" and pr == RANK_VAL["2"]:
+        if ctype == "four":
+            return True
+        if ctype == "seq_pairs" and len(cards) >= 6:
+            return True
+    if prev[0] == "pair" and pr == RANK_VAL["2"]:
+        if ctype == "four":
+            return True
+        if ctype == "seq_pairs" and len(cards) >= 8:
+            return True
+
+    if ctype == ptype and len(cards) == len(last_combo):
+        return (cr, cs) > (pr, ps)
+    return False
 
 
 @dataclass
@@ -165,6 +230,7 @@ class PlayerSlot:
     coins: int = 1000
     checked_in: bool = False
     hand: List[str] = field(default_factory=list)
+    passed: bool = False
 
 
 @dataclass
@@ -174,12 +240,14 @@ class Lobby:
     host_id: int
     max_players: int = 6
     min_players: int = 2
-    mode: str = "Rút Lá Cao"
+    mode: str = "Tiến Lên Miền Nam"
     bet: int = 100
     status: str = "waiting"  # waiting | playing
     players: Dict[int, PlayerSlot] = field(default_factory=dict)
     deck: List[str] = field(default_factory=list)
     table_cards: List[Tuple[int, str]] = field(default_factory=list)
+    tlmn_last_play: List[str] = field(default_factory=list)
+    tlmn_last_winner: Optional[int] = None
     turn_order: List[int] = field(default_factory=list)
     turn_idx: int = 0
     message_id: Optional[int] = None
@@ -191,9 +259,9 @@ class CardGameStore:
         self.wallet: Dict[int, int] = {}
         self.wins: Dict[int, int] = {}
         self.shop_items = [
-            ("viền_vàng", "Khung Bài Hoàng Gia", 500, "Nâng cấp huy hiệu bàn chơi"),
-            ("bộ_52_nhung", "Bộ Bài Nhung Đỏ", 800, "Ưu tiên đổi theme bàn VIP"),
-            ("bùa_may_man", "Bùa Đỏ Tay", 350, "Cộng thêm 50 xu khi thắng ván"),
+            ("vien_vang", "Khung Bài Hoàng Gia", 500, "Nâng cấp huy hiệu bàn chơi"),
+            ("bo_52_nhung", "Bộ Bài Nhung Đỏ", 800, "Ưu tiên đổi theme bàn VIP"),
+            ("bua_may_man", "Bùa Đỏ Tay", 350, "Cộng thêm 50 xu khi thắng ván"),
         ]
         self.owned: Dict[int, List[str]] = {}
 
@@ -280,4 +348,107 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
         (W // 2 - tw // 2, 40), title, font=f_title, fill=(252, 228, 156, 255)
     )
 
-sub = f"Chế độ: {lobby.mode}  •  Cược: {lobby.bet} xu  •  Bộ bài: 52 lá chuẩn"
+    sub = (
+        f"Chế độ: {lobby.mode}  •  Cược: {lobby.bet} xu  •  Bộ bài: 52 lá chuẩn"
+    )
+    sb = draw.textbbox((0, 0), sub, font=f_sub)
+    draw.text(
+        (W // 2 - (sb[2] - sb[0]) // 2, 108),
+        sub,
+        font=f_sub,
+        fill=(218, 226, 218, 255),
+    )
+
+    count_txt = f"Người Chơi {len(lobby.players)}/{lobby.max_players}"
+    cb = draw.textbbox((0, 0), count_txt, font=f_badge)
+    cw = cb[2] - cb[0]
+    draw_rounded_rect(
+        draw,
+        [W // 2 - cw // 2 - 28, 146, W // 2 + cw // 2 + 28, 186],
+        12,
+        fill=(44, 33, 16, 255),
+        outline=(214, 175, 86, 255),
+        width=2,
+    )
+    draw.text(
+        (W // 2 - cw // 2, 152),
+        count_txt,
+        font=f_badge,
+        fill=(247, 214, 120, 255),
+    )
+
+    draw_rounded_rect(
+        draw,
+        [48, 202, W - 48, 456],
+        20,
+        fill=(244, 236, 214, 248),
+        outline=(145, 112, 48, 255),
+        width=3,
+    )
+
+    players = list(lobby.players.values())
+    cols = 2
+    card_w, card_h = 472, 68
+    gap_x, gap_y = 28, 12
+    start_x = 68
+    start_y = 218
+
+    async with aiohttp.ClientSession() as session:
+        for i in range(min(6, max(len(players), 4))):
+            r = i // cols
+            c = i % cols
+            x0 = start_x + c * (card_w + gap_x)
+            y0 = start_y + r * (card_h + gap_y)
+            x1, y1 = x0 + card_w, y0 + card_h
+
+            if i < len(players):
+                p = players[i]
+                is_host = p.user_id == lobby.host_id
+                draw_rounded_rect(
+                    draw,
+                    [x0, y0, x1, y1],
+                    14,
+                    fill=(255, 250, 238, 255),
+                    outline=(196, 152, 62, 255),
+                    width=2,
+                )
+
+                av = await fetch_avatar(session, p.avatar_url)
+                if av:
+                    av = av.resize((48, 48))
+                    mask = Image.new("L", (48, 48), 0)
+                    ImageDraw.Draw(mask).ellipse([0, 0, 48, 48], fill=255)
+                    img.paste(av, (x0 + 10, y0 + 10), mask)
+                else:
+                    draw.ellipse(
+                        [x0 + 10, y0 + 10, x0 + 58, y0 + 58],
+                        fill=(70, 90, 82, 255),
+                    )
+
+                tag = "👑 " if is_host else ""
+                name_short = p.name if len(p.name) <= 18 else p.name[:17] + "…"
+                draw.text(
+                    (x0 + 70, y0 + 11),
+                    f"{i + 1}. {tag}{name_short}",
+                    font=f_slot,
+                    fill=(32, 26, 20, 255),
+                )
+                chk = "Đã điểm danh" if p.checked_in else "Chờ điểm danh"
+                if lobby.status == "playing":
+                    st = "Bỏ lượt" if p.passed else f"{len(p.hand)} lá"
+                    info = f"{p.coins} xu • {st}"
+                else:
+                    info = f"{p.coins} xu • {chk}"
+                draw.text(
+                    (x0 + 70, y0 + 39),
+                    info,
+                    font=f_small,
+                    fill=(104, 84, 52, 255),
+                )
+            else:
+                draw_rounded_rect(
+                    draw,
+                    [x0, y0, x1, y1],
+                    14,
+                    fill=(228, 217, 190, 170),
+                    outline=(1
