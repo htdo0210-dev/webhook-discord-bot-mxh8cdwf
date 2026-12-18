@@ -1024,18 +1024,18 @@ async def baitay_buy(interaction: discord.Interaction, ma: str):
     if not item:
         return await interaction.response.send_message(
             "Mã vật phẩm không tồn tại.", ephemeral=True
-        
+        )
     code, name, price, _ = item
     coins = card_store.get_coins(interaction.user.id)
     if coins < price:
         return await interaction.response.send_message(
             f"Không đủ xu (cần {price}, có {coins}).", ephemeral=True
-        
+        )
     card_store.add_coins(interaction.user.id, -price)
     card_store.owned.setdefault(interaction.user.id, []).append(code)
     await interaction.response.send_message(
         f"Đã mua **{name}**!", ephemeral=True
-    
+    )
 
 
 @tree.command(name="baitay-kick", description="Chủ phòng kick người chơi khỏi sảnh Bài Tây")
