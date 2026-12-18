@@ -413,7 +413,7 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     ImageDraw.Draw(mask).ellipse([0, 0, 48, 48], fill=255)
                     img.paste(av, (x0 + 10, y0 + 10), mask)
                 else:
-                    draw.ellipse(
+                 draw.ellipse([x0 + 10, y0 + 10, x0 + 58, y0 + 58], fill=(70, 90, 82, 255))
                 else:
                     draw.ellipse(
                         [x0 + 10, y0 + 10, x0 + 58, y0 + 58],
