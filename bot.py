@@ -445,10 +445,11 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     font=f_small,
                     fill=(104, 84, 52, 255),
                 )
-            else:
-                draw_rounded_rect(
+ draw_rounded_rect(
                     draw,
                     [x0, y0, x1, y1],
                     14,
                     fill=(228, 217, 190, 170),
-                    outline=(1
+                    outline=(176, 154, 112, 200),
+                    width=1,
+                )
