@@ -439,12 +439,13 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     info = f"{p.coins} xu • {st}"
                 else:
                     info = f"{p.coins} xu • {chk}"
-                draw.text(
+               draw.text(
                     (x0 + 70, y0 + 39),
                     info,
                     font=f_small,
                     fill=(104, 84, 52, 255),
-               else:
+                )
+            else:
                 draw_rounded_rect(
                     draw,
                     [x0, y0, x1, y1],
@@ -452,4 +453,10 @@ async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
                     fill=(228, 217, 190, 170),
                     outline=(176, 154, 112, 200),
                     width=1,
+                )
+                draw.text(
+                    (x0 + 22, y0 + 22),
+                    f"{i + 1}. Ghế trống",
+                    font=f_small,
+                    fill=(120, 106, 82, 255),
                 )
