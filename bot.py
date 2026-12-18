@@ -1,22 +1,18 @@
 import asyncio
 from collections import defaultdict, deque
-from dataclasses import dataclass, field
-from difflib import SequenceMatcher
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import os
-import random
 import threading
 import time
 import traceback
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Tuple
 
-import aiohttp
 import discord
 from discord import app_commands
 from google import genai
 from gtts import gTTS
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 intents = discord.Intents.default()
 intents.message_content = True
@@ -139,279 +135,274 @@ def make_gradient_text(
     return buf
 
 
-SUITS = ["♠", "♣", "♦", "♥"]
-RANKS = ["3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A", "2"]
-RANK_VAL = {r: i for i, r in enumerate(RANKS)}
-SUIT_VAL = {s: i for i, s in enumerate(SUITS)}
-
-
-def make_deck(shuffled: bool = True) -> List[str]:
-    deck = [f"{r}{s}" for r in RANKS for s in SUITS]
-    if shuffled:
-        random.shuffle(deck)
-    return deck
-
-
-def card_rank(card: str) -> str:
-    return card[:-1]
-
-
-def card_suit(card: str) -> str:
-    return card[-1]
-
-
-def card_score_tlmn(card: str) -> Tuple[int, int]:
-    return (RANK_VAL[card_rank(card)], SUIT_VAL[card_suit(card)])
-
-
-def sort_tlmn_hand(hand: List[str]) -> List[str]:
-    return sorted(hand, key=card_score_tlmn)
-
-
-def classify_tlmn_combo(cards: List[str]) -> Optional[Tuple[str, int, int]]:
-    if not cards:
-        return None
-    ordered = sort_tlmn_hand(cards)
-    n = len(ordered)
-    ranks = [RANK_VAL[card_rank(c)] for c in ordered]
-    top_r, top_s = card_score_tlmn(ordered[-1])
-
-    if n == 1:
-        return ("single", top_r, top_s)
-    if n == 2 and len(set(ranks)) == 1:
-        return ("pair", top_r, top_s)
-    if n == 3 and len(set(ranks)) == 1:
-        return ("triple", top_r, top_s)
-    if n == 4 and len(set(ranks)) == 1:
-        return ("four", top_r, top_s)
-    if n >= 3 and max(ranks) < RANK_VAL["2"]:
-        if all(ranks[i] == ranks[i - 1] + 1 for i in range(1, n)):
-            return ("straight", top_r, top_s)
-    if n >= 6 and n % 2 == 0 and max(ranks) < RANK_VAL["2"]:
-        pairs_ok = all(ranks[i] == ranks[i + 1] for i in range(0, n, 2))
-        pair_ranks = [ranks[i] for i in range(0, n, 2)]
-        seq_ok = all(
-            pair_ranks[i] == pair_ranks[i - 1] + 1
-            for i in range(1, len(pair_ranks))
-        )
-        if pairs_ok and seq_ok:
-            return ("seq_pairs", top_r, top_s)
-    return None
-
-
-def can_beat_tlmn(cards: List[str], last_combo: Optional[List[str]]) -> bool:
-    combo = classify_tlmn_combo(cards)
-    if not combo:
+async def check_and_handle_spam(message: discord.Message) -> bool:
+    if not message.guild or message.author.guild_permissions.manage_messages:
         return False
-    if not last_combo:
+    cfg = guild_spam_config[message.guild.id]
+    now = time.monotonic()
+    content = message.content.strip()
+    history = user_message_history[(message.guild.id, message.author.id)]
+    recent = [(ts, txt) for ts, txt in history if now - ts <= cfg["rate_seconds"]]
+    recent.append((now, content))
+    history.clear()
+    history.extend(recent)
+
+    from difflib import SequenceMatcher
+
+    is_similar = False
+    if content and len(recent) >= 2 and recent[-2][1]:
+        ratio = (
+            SequenceMatcher(None, content.lower(), recent[-2][1].lower()).ratio() * 100
+        )
+        if ratio >= cfg["similarity"]:
+            is_similar = True
+
+    if is_similar or len(recent) > cfg["rate_count"]:
+        try:
+            await message.delete()
+        except (discord.Forbidden, discord.HTTPException):
+            pass
+        reason = "lặp nội dung giống nhau" if is_similar else "gửi quá nhanh"
+        try:
+            await message.channel.send(
+                f"{message.author.mention} bớt spam ({reason}) nhé.", delete_after=4
+            )
+        except discord.HTTPException:
+            pass
         return True
-    prev = classify_tlmn_combo(last_combo)
-    if not prev:
-        return True
-
-    ctype, cr, cs = combo
-    ptype, pr, ps = prev
-
-    if ptype == "single" and pr == RANK_VAL["2"]:
-        if ctype == "four" or (ctype == "seq_pairs" and len(cards) >= 6):
-            return True
-    if ptype == "pair" and pr == RANK_VAL["2"]:
-        if ctype == "four" or (ctype == "seq_pairs" and len(cards) >= 8):
-            return True
-
-    if ctype == ptype and len(cards) == len(last_combo):
-        return (cr, cs) > (pr, ps)
     return False
 
 
-@dataclass
-class PlayerSlot:
-    user_id: int
-    name: str
-    avatar_url: str
-    coins: int = 1000
-    hand: List[str] = field(default_factory=list)
-    passed: bool = False
+async def _auto_main_loop(guild_id: int, channel_id: int, interval_sec: int):
+    await client.wait_until_ready()
+    while auto_main_tasks.get(guild_id) == (channel_id, interval_sec):
+        channel = client.get_channel(channel_id)
+        if isinstance(channel, discord.TextChannel):
+            try:
+                await channel.send("✨ Bot vẫn đang hoạt động ổn định.")
+            except discord.HTTPException:
+                pass
+        await asyncio.sleep(interval_sec)
 
 
-@dataclass
-class Lobby:
-    guild_id: int
-    channel_id: int
-    host_id: int
-    max_players: int = 6
-    min_players: int = 2
-    mode: str = "Tiến Lên Miền Nam"
-    bet: int = 100
-    status: str = "waiting"
-    players: Dict[int, PlayerSlot] = field(default_factory=dict)
-    deck: List[str] = field(default_factory=list)
-    table_cards: List[Tuple[int, str]] = field(default_factory=list)
-    tlmn_last_play: List[str] = field(default_factory=list)
-    tlmn_last_winner: Optional[int] = None
-    turn_order: List[int] = field(default_factory=list)
-    turn_idx: int = 0
-    message_id: Optional[int] = None
-
-
-class CardGameStore:
-    def __init__(self):
-        self.lobbies: Dict[int, Lobby] = {}
-        self.wallet: Dict[int, int] = {}
-        self.wins: Dict[int, int] = {}
-        self.shop_items = [
-            ("vien_vang", "Khung Bài Hoàng Gia", 500, "Nâng cấp huy hiệu bàn chơi"),
-            ("bo_52_nhung", "Bộ Bài Nhung Đỏ", 800, "Ưu tiên đổi theme bàn VIP"),
-            ("bua_may_man", "Bùa Đỏ Tay", 350, "Cộng thêm 50 xu khi thắng ván"),
-        ]
-        self.owned: Dict[int, List[str]] = {}
-
-    def get_coins(self, user_id: int) -> int:
-        return self.wallet.setdefault(user_id, 1000)
-
-    def add_coins(self, user_id: int, amount: int):
-        self.wallet[user_id] = max(0, self.get_coins(user_id) + amount)
-
-
-card_store = CardGameStore()
-
-
-async def fetch_avatar(
-    session: aiohttp.ClientSession, url: str
-) -> Optional[Image.Image]:
+@client.event
+async def on_ready():
     try:
-        async with session.get(url, timeout=aiohttp.ClientTimeout(total=4)) as resp:
-            if resp.status == 200:
-                return Image.open(io.BytesIO(await resp.read())).convert("RGBA")
-    except Exception:
-        return None
-    return None
+        await tree.sync()
+    except Exception as e:
+        print(f"Sync slash commands warning: {e}", flush=True)
+    print(f"Logged in as {client.user}", flush=True)
 
 
-def draw_rounded_rect(
-    draw: ImageDraw.ImageDraw, xy, radius: int, fill, outline=None, width=1
+@client.event
+async def on_message(message):
+    if message.author == client.user or message.author.bot:
+        return
+    if await check_and_handle_spam(message):
+        return
+
+    content = message.content.strip()
+    if content == "!toggleai":
+        if message.channel.id in ai_enabled_channels:
+            ai_enabled_channels.discard(message.channel.id)
+            await message.reply("Đã **TẮT** AI tự động ở kênh này.")
+        else:
+            ai_enabled_channels.add(message.channel.id)
+            await message.reply("Đã **BẬT** AI tự động ở kênh này.")
+        return
+
+    if content.startswith("!setspam"):
+        if not message.guild:
+            return
+        parts = content.split()
+        if len(parts) < 4:
+            await message.reply(
+                "Dùng: `!setspam <similarity> <rate_count> <rate_seconds>`"
+            )
+            return
+        try:
+            cfg = guild_spam_config[message.guild.id]
+            cfg["similarity"] = max(50, min(100, int(parts[1])))
+            cfg["rate_count"] = max(1, min(50, int(parts[2])))
+            cfg["rate_seconds"] = max(1, min(120, int(parts[3])))
+            await message.reply(
+                f"Đã cập nhật spam: similarity={cfg['similarity']}, rate={cfg['rate_count']}/{cfg['rate_seconds']}s"
+            )
+        except ValueError:
+            await message.reply("Tham số phải là số nguyên.")
+        return
+
+    if content.startswith("!automain"):
+        if not message.guild:
+            return
+        parts = content.split()
+        if len(parts) >= 2 and parts[1].lower() == "off":
+            auto_main_tasks.pop(message.guild.id, None)
+            await message.reply("Đã tắt `!automain`.")
+            return
+        interval_sec = 3600
+        if len(parts) >= 2:
+            try:
+                interval_sec = max(60, int(parts[1]))
+            except ValueError:
+                await message.reply("Dùng: `!automain <giây>` hoặc `!automain off`")
+                return
+        auto_main_tasks[message.guild.id] = (message.channel.id, interval_sec)
+        asyncio.create_task(
+            _auto_main_loop(message.guild.id, message.channel.id, interval_sec)
+        )
+        await message.reply(f"Đã bật `!automain` mỗi **{interval_sec}s** tại kênh này.")
+        return
+
+    if message.content.startswith("!ask "):
+        prompt = message.content[len("!ask ") :].strip()
+        if prompt:
+            await message.reply(
+                ask_ai(prompt, message.guild.id if message.guild else None)
+            )
+    elif message.content.startswith("!style "):
+        text = message.content[len("!style ") :].strip()
+        if text:
+            if len(text) > 25:
+                await message.reply(
+                    "Nhập ngắn gọn tầm 25 ký tự đổ lại cho chữ to rõ nhé!"
+                )
+            else:
+                try:
+                    img_buf = make_gradient_text(text)
+                    await message.reply(
+                        file=discord.File(img_buf, filename="styled_text.png")
+                    )
+                except Exception as e:
+                    await message.reply(f"Lỗi tạo ảnh chữ: `{e}`")
+    elif client.user and client.user.mentioned_in(message):
+        prompt = message.content.replace(f"<@{client.user.id}>", "").strip()
+        if prompt:
+            await message.reply(
+                ask_ai(prompt, message.guild.id if message.guild else None)
+            )
+    elif not message.content.startswith("!") and message.channel.id in ai_enabled_channels:
+        prompt = message.content.strip()
+        if prompt:
+            await message.reply(
+                ask_ai(prompt, message.guild.id if message.guild else None)
+            )
+
+
+@tree.command(name="spam-config", description="Configure anti-spam settings")
+@app_commands.describe(
+    similarity="Message similarity threshold (50-100)",
+    rate_count="Max messages",
+    rate_seconds="Per X seconds",
+)
+async def spam_config(
+    interaction: discord.Interaction,
+    similarity: app_commands.Range[int, 50, 100] | None = None,
+    rate_count: app_commands.Range[int, 1, 50] | None = None,
+    rate_seconds: app_commands.Range[int, 1, 120] | None = None,
 ):
-    x0, y0, x1, y1 = xy
-    draw.rounded_rectangle(
-        [x0, y0, x1, y1], radius=radius, fill=fill, outline=outline, width=width
+    if not interaction.guild_id:
+        await interaction.response.send_message(
+            "Lệnh này chỉ dùng trong server.", ephemeral=True
+        )
+        return
+    cfg = guild_spam_config[interaction.guild_id]
+    if similarity is not None:
+        cfg["similarity"] = int(similarity)
+    if rate_count is not None:
+        cfg["rate_count"] = int(rate_count)
+    if rate_seconds is not None:
+        cfg["rate_seconds"] = int(rate_seconds)
+    await interaction.response.send_message(
+        f"Đã cập nhật anti-spam:\n"
+        f"- `similarity`: **{cfg['similarity']}**\n"
+        f"- `rate_count`: **{cfg['rate_count']}**\n"
+        f"- `rate_seconds`: **{cfg['rate_seconds']}**"
     )
 
 
-async def render_lobby_image(lobby: Lobby) -> io.BytesIO:
-    W, H = 1120, 560
-    img = Image.new("RGBA", (W, H), (14, 24, 21, 255))
-    draw = ImageDraw.Draw(img)
+@tree.command(name="ping", description="Kiểm tra độ trễ kết nối mạng của bot")
+async def ping(interaction: discord.Interaction):
+    start = time.perf_counter()
+    gateway_ms = round(client.latency * 1000)
+    await interaction.response.send_message(
+        f"Pong! Gateway: **{gateway_ms} ms** | Đang đo phản hồi..."
+    )
+    rtt_ms = round((time.perf_counter() - start) * 1000)
+    await interaction.edit_original_response(
+        content=f"Pong! Gateway: **{gateway_ms} ms** | Phản hồi: **{rtt_ms} ms**"
+    )
 
-    for y in range(H):
-        t = y / H
-        draw.line(
-            [(0, y), (W, y)],
-            fill=(int(12 + 18 * t), int(42 + 28 * t), int(34 + 18 * t), 255),
+
+@tree.command(
+    name="language", description="Chọn ngôn ngữ trả lời của AI và giọng đọc TTS"
+)
+@app_commands.choices(
+    ngon_ngu=[
+        app_commands.Choice(name="Tiếng Việt", value="vi"),
+        app_commands.Choice(name="Bồ Đào Nha", value="pt"),
+        app_commands.Choice(name="Tây Ban Nha", value="es"),
+        app_commands.Choice(name="Thái", value="th"),
+        app_commands.Choice(name="Trung Quốc", value="zh"),
+        app_commands.Choice(name="Ấn Độ (Hindi)", value="hi"),
+        app_commands.Choice(name="Tiếng Anh", value="en"),
+    ]
+)
+async def language(
+    interaction: discord.Interaction, ngon_ngu: app_commands.Choice[str]
+):
+    guild_languages[interaction.guild_id] = ngon_ngu.value
+    await interaction.response.send_message(
+        f"Đã đổi ngôn ngữ của bot sang **{ngon_ngu.name}**."
+    )
+
+
+@tree.command(
+    name="ai-channel", description="Enable or disable AI mode for this channel"
+)
+@app_commands.describe(value="Bật (true) hoặc tắt (false) chế độ AI cho kênh này")
+async def ai_channel(interaction: discord.Interaction, value: bool):
+    channel_id = interaction.channel_id
+    if value:
+        ai_enabled_channels.add(channel_id)
+        await interaction.response.send_message(
+            f"Đã **BẬT** AI mode cho kênh <#{channel_id}>."
+        )
+    else:
+        ai_enabled_channels.discard(channel_id)
+        await interaction.response.send_message(
+            f"Đã **TẮT** AI mode cho kênh <#{channel_id}>."
         )
 
-    glow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(glow).ellipse(
-        [W // 2 - 420, -180, W // 2 + 420, 260], fill=(212, 168, 72, 48)
-    )
-    img = Image.alpha_composite(img, glow.filter(ImageFilter.GaussianBlur(65)))
-    draw = ImageDraw.Draw(img)
 
-    draw_rounded_rect(
-        draw,
-        [18, 18, W - 18, H - 18],
-        26,
-        fill=(18, 34, 29, 225),
-        outline=(214, 175, 86, 255),
-        width=3,
-    )
+@tree.command(name="tts", description="Chuyển văn bản thành giọng nói")
+async def tts(interaction: discord.Interaction, noi_dung: str):
+    await interaction.response.defer()
+    _, (_, gtts_lang) = _get_lang(interaction.guild_id)
+    filename = f"tts_{interaction.user.id}.mp3"
+    try:
+        gTTS(text=noi_dung, lang=gtts_lang).save(filename)
+        await interaction.followup.send(file=discord.File(filename))
+    except Exception as e:
+        await interaction.followup.send(f"Lỗi TTS: {e}")
+    finally:
+        if os.path.exists(filename):
+            os.remove(filename)
 
-    f_title = _load_font(44)
-    f_sub = _load_font(22)
-    f_badge = _load_font(24)
-    f_slot = _load_font(22)
-    f_small = _load_font(18)
 
-    title = "SẢNH BÀI TÂY 52 LÁ"
-    tb = draw.textbbox((0, 0), title, font=f_title)
-    tw = tb[2] - tb[0]
-    draw_rounded_rect(
-        draw,
-        [W // 2 - tw // 2 - 44, 34, W // 2 + tw // 2 + 44, 98],
-        18,
-        fill=(92, 22, 28, 255),
-        outline=(235, 198, 108, 255),
-        width=2,
-    )
-    draw.text(
-        (W // 2 - tw // 2, 40), title, font=f_title, fill=(252, 228, 156, 255)
-    )
+class HealthHandler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b"OK")
 
-    sub = f"Chế độ: {lobby.mode}  •  Cược: {lobby.bet} xu  •  Bộ bài: 52 lá chuẩn"
-    sb = draw.textbbox((0, 0), sub, font=f_sub)
-    draw.text(
-        (W // 2 - (sb[2] - sb[0]) // 2, 108),
-        sub,
-        font=f_sub,
-        fill=(218, 226, 218, 255),
-    )
+    def log_message(self, format, *args):
+        pass
 
-    count_txt = f"Người Chơi {len(lobby.players)}/{lobby.max_players}"
-    cb = draw.textbbox((0, 0), count_txt, font=f_badge)
-    cw = cb[2] - cb[0]
-    draw_rounded_rect(
-        draw,
-        [W // 2 - cw // 2 - 28, 146, W // 2 + cw // 2 + 28, 186],
-        12,
-        fill=(44, 33, 16, 255),
-        outline=(214, 175, 86, 255),
-        width=2,
-    )
-    draw.text(
-        (W // 2 - cw // 2, 152),
-        count_txt,
-        font=f_badge,
-        fill=(247, 214, 120, 255),
-    )
 
-    draw_rounded_rect(
-        draw,
-        [48, 202, W - 48, 456],
-        20,
-        fill=(244, 236, 214, 248),
-        outline=(145, 112, 48, 255),
-        width=3,
-    )
+def run_web():
+    port = int(os.environ.get("PORT", 10000))
+    ThreadingHTTPServer(("0.0.0.0", port), HealthHandler).serve_forever()
 
-    players = list(lobby.players.values())
-    cols = 2
-    card_w, card_h = 472, 68
-    gap_x, gap_y = 28, 12
-    start_x, start_y = 68, 218
 
-    async with aiohttp.ClientSession() as session:
-        for i in range(min(6, max(len(players), 4))):
-            r, c = i // cols, i % cols
-            x0 = start_x + c * (card_w + gap_x)
-            y0 = start_y + r * (card_h + gap_y)
-            x1, y1 = x0 + card_w, y0 + card_h
-
-            if i < len(players):
-                p = players[i]
-                is_host = p.user_id == lobby.host_id
-                draw_rounded_rect(
-                    draw,
-                    [x0, y0, x1, y1],
-                    14,
-                    fill=(255, 250, 238, 255),
-                    outline=(196, 152, 62, 255),
-                    width=2,
-                )
-                av = await fetch_avatar(session, p.avatar_url)
-                if av:
-                    av = av.resize((48, 48))
-                    mask = Image.new("L", (48, 48), 0)
-                    ImageDraw.Draw(mask).ellipse([0, 0, 48, 48], fill=255)
-                    img.paste(av, (x0 + 10, y0 + 10), mask)
-                else:
-                 draw.ellipse([x0 + 10, y0 + 10, x0 + 58, y0 + 58], fill=(70, 90, 82, 255))
-               
+threading.Thread(target=run_web, daemon=True).
